@@ -41,7 +41,7 @@ jobs:
           trunk build --release
 
       - name: Upload WASM dist artifact
-        uses: actions/upload-artifact@ea165f8d65b6e2a4e6449c7a86f91235d6880767 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rustgis-web-route-b
           path: dist/web/
