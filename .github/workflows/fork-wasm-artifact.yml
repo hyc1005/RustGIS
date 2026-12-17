@@ -1,0 +1,48 @@
+name: Build Route B WASM Artifact
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/rustgis-web/**'
+      - '.github/workflows/fork-wasm-artifact.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-wasm-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-wasm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: web
+
+      - name: Install Trunk & build rustgis-web
+        run: |
+          set -euo pipefail
+          curl -sSfL --retry 5 --retry-all-errors --connect-timeout 30 --max-time 300 -o "$RUNNER_TEMP/trunk.tar.gz" https://github.com/trunk-rs/trunk/releases/download/v0.21.14/trunk-x86_64-unknown-linux-gnu.tar.gz
+          echo "f2b4680cd239693a646a2795e4633c625328d7b2a044fbe749fa3a2fe9e7036b  $RUNNER_TEMP/trunk.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin" && tar xzf "$RUNNER_TEMP/trunk.tar.gz" -C "$RUNNER_TEMP/bin" trunk
+          export PATH="$RUNNER_TEMP/bin:$PATH"
+          cd apps/rustgis-web
+          trunk build --release
+
+      - name: Upload WASM dist artifact
+        uses: actions/upload-artifact@ea165f8d65b6e2a4e6449c7a86f91235d6880767 # v4
+        with:
+          name: rustgis-web-route-b
+          path: dist/web/
+          retention-days: 30

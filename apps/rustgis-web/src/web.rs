@@ -323,6 +323,8 @@ type TakenKeys = Rc<RefCell<(Vec<(bool, bool, egui::Key)>, FindChords)>>;
 /// The link to the page that embeds the app (`?embed`; see `embed.rs`).
 struct Embed {
     parent: web_sys::Window,
+    /// Origin of this iframe itself, used to distinguish same-origin host pages from third-party embeds.
+    self_origin: String,
     /// Messages from the parent, as JSON, waiting for the next frame.
     queue: Rc<RefCell<Vec<serde_json::Value>>>,
     /// The origin of the parent's first message: the only one answered.
@@ -335,6 +337,7 @@ impl Embed {
     fn listen(ctx: egui::Context) -> Result<Embed, String> {
         let err = |e: wasm_bindgen::JsValue| format!("{e:?}");
         let window = web_sys::window().ok_or("no window")?;
+        let self_origin = window.location().origin().unwrap_or_default();
         let parent = window.parent().map_err(err)?.ok_or("no parent window")?;
         let (queue, origin) = (Rc::new(RefCell::new(Vec::new())), Rc::new(RefCell::new(None::<String>)));
         let (q, o, from) = (queue.clone(), origin.clone(), parent.clone());
@@ -364,7 +367,7 @@ impl Embed {
         });
         window.add_event_listener_with_callback("message", on_message.as_ref().unchecked_ref()).map_err(err)?;
         on_message.forget();
-        let embed = Embed { parent, queue, origin, changes: crate::embed::Changes::default() };
+        let embed = Embed { parent, self_origin, queue, origin, changes: crate::embed::Changes::default() };
         // Nothing to hide in it, so it goes to whichever page embeds the app.
         embed.post(&crate::embed::ready(), "*");
         Ok(embed)
@@ -399,7 +402,12 @@ impl Embed {
                     Err(e) => app.session.notify(e, true),
                 },
                 Some(Msg::Run { id, command, params }) => {
-                    let outcome = if crate::embed::runnable(&command) {
+                    let same_origin = self
+                        .origin
+                        .borrow()
+                        .as_deref()
+                        .is_some_and(|o| !self.self_origin.is_empty() && o == self.self_origin);
+                    let outcome = if crate::embed::runnable_for(&command, same_origin) {
                         app.run(&command, params)
                     } else {
                         Err(format!("{command}: only the app's own commands (ui.*) run from the embedding page"))

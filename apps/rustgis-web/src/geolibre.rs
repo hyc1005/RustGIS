@@ -16,13 +16,13 @@ use wasm_bindgen::prelude::*;
 // runner (~25 MB) is too large to ship with the app, so the pinned version and HTTPS are the
 // safeguards: the same trust as installing the npm package.
 #[wasm_bindgen(inline_js = r#"
-const BASE = "https://cdn.jsdelivr.net/npm/geolibre-wasm@1.10.1";
+const BASE = "./geolibre";
 let loaded = null;
 let ready = null;
 async function tools(still = () => true) {
   if (!still()) throw new Error("GeoLibre run cancelled before loading");
   if (!loaded) {
-    loaded = import(`${BASE}/tools.mjs/+esm`);
+    loaded = import(`${BASE}/tools.mjs`);
     loaded.catch(() => { loaded = null; });
   }
   const mod = await loaded;

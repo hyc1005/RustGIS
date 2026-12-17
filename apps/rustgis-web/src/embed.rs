@@ -129,6 +129,44 @@ pub fn runnable(command: &str) -> bool {
     UI_EMBED.contains(&command)
 }
 
+const SAME_ORIGIN_PREFIXES: &[&str] = &[
+    "map.",
+    "layer.",
+    "labels.",
+    "layout.",
+    "select.",
+    "edit.",
+    "gp.",
+    "share.",
+    "project.",
+    "table.",
+    "bookmark.",
+];
+
+const SAME_ORIGIN_DENY: &[&str] = &[
+    "project.open",
+    "project.save",
+    "project.saveAs",
+    "project.saveTemplate",
+    "project.package",
+    "layer.addDatabase",
+    "layer.addSql",
+    "plugins.install",
+];
+
+/// Whether an embedding page may run `command`. Cross-origin embedders stay restricted to
+/// `UI_EMBED`; same-origin host pages (e.g. AGISTutor Studio) may invoke in-memory engine,
+/// cartography, geoprocessing, export, and undo/redo commands.
+pub fn runnable_for(command: &str, same_origin: bool) -> bool {
+    if runnable(command) {
+        return true;
+    }
+    if !same_origin || SAME_ORIGIN_DENY.contains(&command) {
+        return false;
+    }
+    SAME_ORIGIN_PREFIXES.iter().any(|prefix| command.starts_with(prefix))
+}
+
 /// Whether startup query links (`?project=`, `?data=`, `?stac=`, `?style=`, `?tiles=`, `?zarr=`,
 /// `?registry=`) run on page load: never in `?embed`, which starts blank and receives its
 /// project through `postMessage`.
