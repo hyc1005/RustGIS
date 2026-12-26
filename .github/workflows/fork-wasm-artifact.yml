@@ -4,12 +4,15 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+    tags:
+      - 'wasm-*'
     paths:
       - 'apps/rustgis-web/**'
+      - 'Cargo.toml'
       - '.github/workflows/fork-wasm-artifact.yml'
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: fork-wasm-${{ github.ref }}
@@ -40,9 +43,117 @@ jobs:
           cd apps/rustgis-web
           trunk build --release
 
+      - name: Report WASM bundle size & generate release manifest
+        id: manifest
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/release-assets"
+          python3 - <<'PY'
+          import gzip, hashlib, json, os, pathlib, re, shutil
+
+          dist = pathlib.Path("dist/web")
+          stage = pathlib.Path(os.environ["RUNNER_TEMP"]) / "release-assets"
+          wasm_files = sorted(dist.glob("rustgis-web-*_bg.wasm"))
+          js_files = sorted(dist.glob("rustgis-web-*.js"))
+          assert len(wasm_files) == 1, f"expected 1 wasm file, got {wasm_files}"
+          assert len(js_files) == 1, f"expected 1 js file, got {js_files}"
+
+          wasm_path = wasm_files[0]
+          js_path = js_files[0]
+          m = re.match(r"^rustgis-web-([0-9a-f]+)_bg\.wasm$", wasm_path.name)
+          assert m, f"unexpected wasm filename: {wasm_path.name}"
+          bundle = m.group(1)
+
+          def sha256_file(p: pathlib.Path) -> str:
+              h = hashlib.sha256()
+              with p.open("rb") as f:
+                  for chunk in iter(lambda: f.read(1 << 20), b""):
+                      h.update(chunk)
+              return h.hexdigest()
+
+          raw_bytes = wasm_path.stat().st_size
+          gz_bytes = len(gzip.compress(wasm_path.read_bytes(), compresslevel=6))
+
+          assets = []
+          for p in [js_path, wasm_path]:
+              shutil.copy2(p, stage / p.name)
+              assets.append({
+                  "path": p.relative_to(dist).as_posix(),
+                  "releaseAsset": p.name,
+                  "bytes": p.stat().st_size,
+                  "sha256": sha256_file(p),
+              })
+
+          snippets_dir = dist / "snippets"
+          if snippets_dir.is_dir():
+              snippet_files = sorted(p for p in snippets_dir.rglob("*") if p.is_file())
+              for idx, p in enumerate(snippet_files):
+                  rel = p.relative_to(dist).as_posix()
+                  flat_name = p.name if len(snippet_files) == 1 else f"snippet-{idx}-{p.name}"
+                  shutil.copy2(p, stage / flat_name)
+                  assets.append({
+                      "path": rel,
+                      "releaseAsset": flat_name,
+                      "bytes": p.stat().st_size,
+                      "sha256": sha256_file(p),
+                  })
+
+          manifest = {
+              "source": f"https://github.com/{os.environ['GITHUB_REPOSITORY']}",
+              "commit": os.environ["GITHUB_SHA"],
+              "ref": os.environ["GITHUB_REF_NAME"],
+              "bundle": bundle,
+              "wasmBytes": raw_bytes,
+              "wasmGzipBytes": gz_bytes,
+              "assets": assets,
+          }
+          manifest_json = json.dumps(manifest, indent=2) + "\n"
+          (dist / "manifest.json").write_text(manifest_json, encoding="utf-8")
+          (stage / "manifest.json").write_text(manifest_json, encoding="utf-8")
+
+          print(f"WASM file: {wasm_path}")
+          print(f"Bundle   : {bundle}")
+          print(f"Raw size : {raw_bytes} bytes ({raw_bytes / 1048576:.2f} MiB)")
+          print(f"Gzip size: {gz_bytes} bytes ({gz_bytes / 1048576:.2f} MiB)")
+          if raw_bytes > 94371840:
+              print("::warning::WASM raw size exceeds 90 MiB (approaching GitHub 100 MB file limit).")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"bundle={bundle}\n")
+              out.write(f"raw_mib={raw_bytes / 1048576:.2f}\n")
+              out.write(f"gz_mib={gz_bytes / 1048576:.2f}\n")
+          PY
+
       - name: Upload WASM dist artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rustgis-web-route-b
           path: dist/web/
           retention-days: 30
+
+      - name: Publish GitHub Release on wasm-* tag
+        if: startsWith(github.ref, 'refs/tags/wasm-')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          NOTES=$(cat <<EOF
+          Route B same-origin RustGIS WebAssembly build for AGISTutor Studio.
+
+          - Commit: \`${GITHUB_SHA}\`
+          - Bundle: \`${{ steps.manifest.outputs.bundle }}\`
+          - WASM raw size: **${{ steps.manifest.outputs.raw_mib }} MiB**
+          - WASM gzip size: **${{ steps.manifest.outputs.gz_mib }} MiB**
+
+          Verify asset integrity via \`manifest.json\` (SHA-256).
+          EOF
+          )
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$RUNNER_TEMP"/release-assets/* --clobber
+            gh release edit "$TAG" --notes "$NOTES"
+          else
+            gh release create "$TAG" "$RUNNER_TEMP"/release-assets/* \
+              --title "RustGIS Web WASM (${TAG})" \
+              --notes "$NOTES"
+          fi

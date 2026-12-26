@@ -196,9 +196,18 @@ opt-level = 3
 lto = "thin"
 codegen-units = 16
 
-# The web app's build (Trunk, `data-cargo-profile` in apps/rustgis-web/index.html), as native
-# releases are built: thin LTO. Whole-program LTO in one codegen unit makes the download a little
-# smaller, but needs several times the memory to build, more than CI's runners have (#3590 has
-# the measurements).
+# The web app's build (Trunk, `data-cargo-profile` in apps/rustgis-web/index.html):
+# optimize aggressively for binary size (`opt-level = "z"`, `panic = "abort"`, stripped symbols)
+# while keeping thin LTO + 16 codegen units so CI runners stay well within memory limits (#3590).
+# Render and analysis crates use `opt-level = "s"` to keep interactive cartography and GP snappy.
 [profile.web]
 inherits = "release"
+opt-level = "z"
+panic = "abort"
+strip = "symbols"
+
+[profile.web.package.rustgis-render]
+opt-level = "s"
+
+[profile.web.package.rustgis-analysis]
+opt-level = "s"

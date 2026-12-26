@@ -137,6 +137,8 @@ const SAME_ORIGIN_PREFIXES: &[&str] = &[
     "select.",
     "edit.",
     "gp.",
+    "raster.",
+    "analysis.",
     "share.",
     "project.",
     "table.",
@@ -152,6 +154,9 @@ const SAME_ORIGIN_DENY: &[&str] = &[
     "layer.addDatabase",
     "layer.addSql",
     "plugins.install",
+    "raster.saveReliefPreset",
+    "raster.saveCurve",
+    "raster.setDefaultStyle",
 ];
 
 /// Whether an embedding page may run `command`. Cross-origin embedders stay restricted to
@@ -449,6 +454,37 @@ mod tests {
         }
         assert!(startup_links_allowed(false));
         assert!(!startup_links_allowed(true));
+    }
+
+    #[test]
+    fn same_origin_allows_raster_and_analysis_but_keeps_cross_origin_and_disk_denied() {
+        for allowed in [
+            "gp.tools",
+            "gp.run",
+            "raster.info",
+            "raster.symbology",
+            "raster.stretch",
+            "raster.reliefPreset",
+            "raster.index",
+            "analysis.viewshed",
+            "analysis.lineOfSight",
+            "analysis.interpolateLine",
+            "analysis.suitability",
+        ] {
+            assert!(runnable_for(allowed, true), "same-origin should allow {allowed}");
+            assert!(!runnable_for(allowed, false), "cross-origin must block {allowed}");
+        }
+        for denied in [
+            "project.open",
+            "project.save",
+            "layer.addDatabase",
+            "plugins.install",
+            "raster.saveReliefPreset",
+            "raster.saveCurve",
+            "raster.setDefaultStyle",
+        ] {
+            assert!(!runnable_for(denied, true), "same-origin must deny {denied}");
+        }
     }
 
     #[test]
