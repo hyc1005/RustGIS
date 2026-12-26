@@ -115,6 +115,13 @@ pub fn start() {
                     if let Err(e) = app.start(&start) {
                         log::warn!("start-up: {e}");
                     }
+                    // Embedded mode enables the built-in Imagery extension (spectral indices,
+                    // classification, change detection) without exposing `extension.*` over postMessage.
+                    if embedded {
+                        if let Err(e) = app.run("extension.enable", serde_json::json!({"id": "imagery"})) {
+                            log::warn!("embed imagery extension: {e}");
+                        }
+                    }
                     // `?gpu` (or `?gpu=0`) turns the GPU map on (off) for this visit.
                     if let Some(v) = param(&q, "gpu").or_else(|| flag(&q, "gpu").then(String::new)) {
                         let on = !matches!(v.as_str(), "0" | "false" | "off");

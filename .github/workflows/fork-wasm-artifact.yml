@@ -9,6 +9,7 @@ on:
     paths:
       - 'apps/rustgis-web/**'
       - 'Cargo.toml'
+      - 'rust-toolchain.toml'
       - '.github/workflows/fork-wasm-artifact.yml'
 
 permissions:
@@ -25,7 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # reads rust-toolchain.toml
         with:
           targets: wasm32-unknown-unknown
 
@@ -150,10 +151,9 @@ jobs:
           EOF
           )
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$RUNNER_TEMP"/release-assets/* --clobber
-            gh release edit "$TAG" --notes "$NOTES"
-          else
-            gh release create "$TAG" "$RUNNER_TEMP"/release-assets/* \
-              --title "RustGIS Web WASM (${TAG})" \
-              --notes "$NOTES"
+            echo "::error::Release $TAG already exists. LTS tags are immutable; create a new tag instead of overwriting."
+            exit 1
           fi
+          gh release create "$TAG" "$RUNNER_TEMP"/release-assets/* \
+            --title "RustGIS Web WASM (${TAG})" \
+            --notes "$NOTES"

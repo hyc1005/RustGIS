@@ -129,47 +129,107 @@ pub fn runnable(command: &str) -> bool {
     UI_EMBED.contains(&command)
 }
 
-const SAME_ORIGIN_PREFIXES: &[&str] = &[
-    "map.",
-    "layer.",
-    "labels.",
-    "layout.",
-    "select.",
-    "edit.",
-    "gp.",
-    "raster.",
-    "analysis.",
-    "share.",
-    "project.",
-    "table.",
-    "bookmark.",
-];
-
-const SAME_ORIGIN_DENY: &[&str] = &[
-    "project.open",
-    "project.save",
-    "project.saveAs",
-    "project.saveTemplate",
-    "project.package",
-    "layer.addDatabase",
-    "layer.addSql",
-    "plugins.install",
-    "raster.saveReliefPreset",
-    "raster.saveCurve",
-    "raster.setDefaultStyle",
+/// Explicit per-command allowlist for same-origin host pages (e.g. AGISTutor Studio).
+/// Anything not listed here (including `extension.*`, `project.*`, `plugins.*`, disk-writing
+/// raster preset/default commands, and database/SQL connectors) is denied by default.
+const SAME_ORIGIN_ALLOW: &[&str] = &[
+    // select.*
+    "select.all",
+    "select.byAttributes",
+    "select.clear",
+    "select.invert",
+    // layer.*
+    "layer.addDataBytes",
+    "layer.addDataText",
+    "layer.addSample",
+    "layer.blend",
+    "layer.classStyle",
+    "layer.clearDiagram",
+    "layer.color",
+    "layer.copy",
+    "layer.definitionQuery",
+    "layer.diagram",
+    "layer.invertRamp",
+    "layer.move",
+    "layer.outline",
+    "layer.paste",
+    "layer.ramp",
+    "layer.remove",
+    "layer.rename",
+    "layer.symbology",
+    "layer.transparency",
+    "layer.visibility",
+    "layer.zoomTo",
+    // map.*
+    "map.basemap",
+    "map.graticule",
+    "map.nextExtent",
+    "map.prevExtent",
+    "map.projection",
+    "map.projections",
+    "map.terrain",
+    "map.viewMode",
+    "map.zoomFull",
+    "map.zoomToExtent",
+    // labels.*
+    "labels.class.update",
+    "labels.enable",
+    "labels.field",
+    "labels.scaleRange",
+    "labels.style",
+    // layout.*
+    "layout.activate",
+    "layout.addElement",
+    "layout.addFrame",
+    "layout.export",
+    "layout.frameZoom",
+    "layout.new",
+    "layout.page",
+    "layout.publication",
+    "layout.update",
+    // share.*
+    "share.exportLayer",
+    "share.exportMap",
+    "share.exportRaster",
+    // edit.* & table.*
+    "edit.redo",
+    "edit.undo",
+    "table.statistics",
+    // gp.*
+    "gp.batch",
+    "gp.env",
+    "gp.geolibre",
+    "gp.run",
+    "gp.tools",
+    // raster.* (in-memory raster styling, inspection, imagery indices & processing)
+    "raster.change",
+    "raster.classify",
+    "raster.dra",
+    "raster.index",
+    "raster.info",
+    "raster.measure",
+    "raster.process",
+    "raster.project",
+    "raster.rasterize",
+    "raster.reliefPreset",
+    "raster.resampling",
+    "raster.spectral",
+    "raster.stretch",
+    "raster.symbology",
+    // analysis.*
+    "analysis.lineOfSight",
+    "analysis.suitability",
+    "analysis.viewshed",
 ];
 
 /// Whether an embedding page may run `command`. Cross-origin embedders stay restricted to
-/// `UI_EMBED`; same-origin host pages (e.g. AGISTutor Studio) may invoke in-memory engine,
-/// cartography, geoprocessing, export, and undo/redo commands.
+/// `UI_EMBED`; same-origin host pages (e.g. AGISTutor Studio) may invoke only explicitly
+/// allowlisted in-memory cartography, geoprocessing, raster, analysis, export, and undo commands.
 pub fn runnable_for(command: &str, same_origin: bool) -> bool {
     if runnable(command) {
         return true;
     }
-    if !same_origin || SAME_ORIGIN_DENY.contains(&command) {
-        return false;
-    }
-    SAME_ORIGIN_PREFIXES.iter().any(|prefix| command.starts_with(prefix))
+    same_origin && SAME_ORIGIN_ALLOW.contains(&command)
 }
 
 /// Whether startup query links (`?project=`, `?data=`, `?stac=`, `?style=`, `?tiles=`, `?zarr=`,
@@ -457,7 +517,7 @@ mod tests {
     }
 
     #[test]
-    fn same_origin_allows_raster_and_analysis_but_keeps_cross_origin_and_disk_denied() {
+    fn same_origin_allows_explicit_allowlist_and_denies_unlisted_and_cross_origin() {
         for allowed in [
             "gp.tools",
             "gp.run",
@@ -466,22 +526,28 @@ mod tests {
             "raster.stretch",
             "raster.reliefPreset",
             "raster.index",
+            "raster.process",
+            "raster.project",
             "analysis.viewshed",
             "analysis.lineOfSight",
-            "analysis.interpolateLine",
             "analysis.suitability",
         ] {
             assert!(runnable_for(allowed, true), "same-origin should allow {allowed}");
             assert!(!runnable_for(allowed, false), "cross-origin must block {allowed}");
         }
         for denied in [
+            "extension.enable",
+            "extension.disable",
             "project.open",
             "project.save",
             "layer.addDatabase",
+            "layer.addSql",
             "plugins.install",
             "raster.saveReliefPreset",
             "raster.saveCurve",
             "raster.setDefaultStyle",
+            "raster.unknownFutureCmd",
+            "analysis.unknownFutureCmd",
         ] {
             assert!(!runnable_for(denied, true), "same-origin must deny {denied}");
         }
