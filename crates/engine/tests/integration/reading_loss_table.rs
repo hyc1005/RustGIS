@@ -43,9 +43,11 @@ enum Check {
 use Check::{Cases, Gdal, Unchecked};
 
 /// Rows still without a case.
-const UNCHECKED: usize = 10;
+const UNCHECKED: usize = 11;
 
 /// Why rows have no case yet.
+const BROTLI: &str =
+    "needs a binary fixture: the parquet dev-dependency is built without the brotli codec, and the GDAL CI installs has no Parquet driver";
 const INVALID: &str = "needs a binary fixture: GDAL writes only values it can read";
 const LARGE: &str = "needs a fixture past the limit";
 const ZIP_LAYERS: &str = "a case would pass the 32 layers a ZIP reads, so `read_routes.rs` would fail it";
@@ -111,7 +113,8 @@ const TABLE: &[(&str, &str, Does, Check)] = &[
     ("GeoParquet", "features without a location, in a read of an area", Loses(DroppedFeature), Unchecked(AREA)),
     ("GeoParquet", "dates that can't be read", Loses(DroppedValue), Cases(&["GeoParquet: a date that can't be read"])),
     ("GeoParquet", "date-times past the microsecond", Loses(ChangedRounded), Cases(&["GeoParquet: a date-time past the microsecond"])),
-    ("GeoParquet", "geometry in GeoArrow's native encodings, or Brotli compression", Refuses, Cases(&["GeoParquet: GeoArrow native encoding"])),
+    ("GeoParquet", "geometry in GeoArrow's native encodings", Refuses, Cases(&["GeoParquet: GeoArrow native encoding"])),
+    ("GeoParquet", "Brotli compression", Refuses, Unchecked(BROTLI)),
     ("GeoParquet", "rows without geometry", Keeps, Cases(&["GeoParquet: a row without geometry"])),
     ("GeoPackage", "heights or measures", Keeps, Cases(&["GeoPackage: a height"])),
     ("GeoPackage", "infinite heights or measures", Loses(DroppedZm), Gdal(&["GeoPackage: an infinite height"])),
