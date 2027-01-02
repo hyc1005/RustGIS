@@ -1259,8 +1259,8 @@ pub(super) fn cases(fixture_dir: &std::path::Path) -> Vec<Case> {
         case(
             "GeoParquet: a column of a type it doesn't read",
             "a.parquet",
-            parquet_untyped_column(false),
-            parquet_untyped_column(true),
+            parquet_binary_column(false),
+            parquet_binary_column(true),
             Expect::Classified(LossCode::DroppedColumn, "raw (binary)"),
         ),
         case(
@@ -1701,7 +1701,7 @@ fn parquet_decimal(wide: bool) -> Vec<u8> {
 }
 
 /// A point in GeoParquet with an integer column, and optionally an untyped binary column.
-fn parquet_untyped_column(with_binary: bool) -> Vec<u8> {
+fn parquet_binary_column(with_binary: bool) -> Vec<u8> {
     use parquet::basic::{Repetition, Type as Physical};
     use parquet::data_type::{ByteArray, ByteArrayType, Int32Type};
     let mut fields = vec![
@@ -2366,7 +2366,7 @@ fn geoparquet_reading_losses_retain_valid_data() {
     let load = |name: &str, bytes: &[u8]| {
         let path = root.join(name);
         std::fs::write(&path, bytes).unwrap();
-        let mut s = Session::new(Project::default());
+        let mut s = crate::common::new_session(Project::default());
         s.run("layer.addData", &json!({"path": path})).unwrap();
         assert_eq!(s.map().layers.len(), 1, "{name}: expected one layer");
         s.map().layers[0].dataset.clone()
@@ -2391,9 +2391,10 @@ fn geoparquet_reading_losses_retain_valid_data() {
     let ds = load("decimal-wide.parquet", &parquet_decimal(true));
     assert_eq!(ds.fields, [Field::new("amount", FieldType::Double)]);
     assert_eq!(ds.features[0].geometry, pt);
+    // 2^53 + 1 at scale 2 is exactly 90_071_992_547_409.93; the nearest f64 is 90071992547409.9375, which formats as .94.
     assert_eq!(ds.features[0].attrs, [Value::Float(90_071_992_547_409.94)]);
 
-    let ds = load("untyped.parquet", &parquet_untyped_column(true));
+    let ds = load("binary.parquet", &parquet_binary_column(true));
     assert_eq!(ds.fields, [Field::new("id", FieldType::Integer)]);
     assert_eq!(ds.features[0].geometry, pt);
     assert_eq!(ds.features[0].attrs, [Value::Int(1)]);
